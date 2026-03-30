@@ -1,0 +1,733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CSV Dashboard Generator</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --border: #2a2d3a;
+      --text: #e2e4ea;
+      --text-muted: #8b8fa3;
+      --accent: #6c63ff;
+      --accent-hover: #5a52e0;
+      --danger: #ff6b6b;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+
+    header {
+      padding: 24px 32px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    header h1 {
+      font-size: 1.4rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    header h1 span { color: var(--accent); }
+
+    .header-actions { display: flex; gap: 10px; }
+
+    button {
+      background: var(--accent);
+      color: #fff;
+      border: none;
+      padding: 8px 18px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    button:hover { background: var(--accent-hover); }
+
+    button.secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+
+    button.secondary:hover {
+      border-color: var(--text-muted);
+      color: var(--text);
+      background: transparent;
+    }
+
+    /* Drop zone */
+    #drop-zone {
+      margin: 32px auto;
+      max-width: 720px;
+      border: 2px dashed var(--border);
+      border-radius: 16px;
+      padding: 64px 32px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    #drop-zone.active {
+      border-color: var(--accent);
+      background: rgba(108, 99, 255, 0.06);
+    }
+
+    #drop-zone h2 {
+      font-size: 1.1rem;
+      font-weight: 500;
+      margin-bottom: 8px;
+    }
+
+    #drop-zone p { color: var(--text-muted); font-size: 0.9rem; }
+
+    #file-input { display: none; }
+
+    /* File pills */
+    #file-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      max-width: 720px;
+      margin: 0 auto 24px;
+      padding: 0 32px;
+    }
+
+    .file-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .file-pill .remove {
+      cursor: pointer;
+      color: var(--text-muted);
+      font-size: 1rem;
+      line-height: 1;
+    }
+
+    .file-pill .remove:hover { color: var(--danger); }
+
+    /* Summary strip */
+    #summary {
+      display: none;
+      max-width: 1280px;
+      margin: 0 auto 24px;
+      padding: 0 32px;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    #summary.visible { display: flex; }
+
+    .stat-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 22px;
+      flex: 1;
+      min-width: 180px;
+    }
+
+    .stat-card .label { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
+    .stat-card .value { font-size: 1.4rem; font-weight: 600; }
+
+    /* Dashboard grid */
+    #dashboard {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 0 32px 64px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(500px, 1fr));
+      gap: 24px;
+    }
+
+    @media (max-width: 560px) {
+      #dashboard { grid-template-columns: 1fr; }
+    }
+
+    .chart-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .chart-card h3 {
+      font-size: 0.92rem;
+      font-weight: 500;
+      margin-bottom: 4px;
+    }
+
+    .chart-card .subtitle {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+    }
+
+    .chart-card canvas {
+      width: 100% !important;
+      max-height: 340px;
+    }
+
+    .chart-card table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    .chart-card table th,
+    .chart-card table td {
+      text-align: left;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .chart-card table th {
+      color: var(--text-muted);
+      font-weight: 500;
+      position: sticky;
+      top: 0;
+      background: var(--surface);
+    }
+
+    .chart-card .table-scroll {
+      max-height: 340px;
+      overflow: auto;
+    }
+
+    /* Empty state */
+    #empty-state {
+      text-align: center;
+      padding: 40px 32px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1><span>CSV</span> Dashboard</h1>
+  <div class="header-actions">
+    <button class="secondary" id="btn-clear">Clear All</button>
+    <button id="btn-add">Add CSV Files</button>
+  </div>
+</header>
+
+<div id="drop-zone">
+  <h2>Drop your CSV files here</h2>
+  <p>or click to browse &mdash; multiple files supported</p>
+</div>
+<input type="file" id="file-input" accept=".csv,.tsv,.txt" multiple>
+
+<div id="file-list"></div>
+
+<div id="summary">
+  <div class="stat-card"><div class="label">Files Loaded</div><div class="value" id="stat-files">0</div></div>
+  <div class="stat-card"><div class="label">Total Rows</div><div class="value" id="stat-rows">0</div></div>
+  <div class="stat-card"><div class="label">Total Columns</div><div class="value" id="stat-cols">0</div></div>
+  <div class="stat-card"><div class="label">Numeric Columns</div><div class="value" id="stat-numeric">0</div></div>
+</div>
+
+<div id="dashboard"></div>
+<div id="empty-state">Your charts will appear here once you load CSV files.</div>
+
+<script>
+const PALETTE = [
+  '#6c63ff','#ff6b6b','#feca57','#48dbfb','#ff9ff3',
+  '#1dd1a1','#f368e0','#ff9f43','#54a0ff','#5f27cd',
+  '#00d2d3','#ee5a24','#c8d6e5','#82ccdd','#b8e994'
+];
+
+const datasets = []; // { name, rows, headers }
+let charts = [];
+
+// --- File handling ---
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('click', () => fileInput.click());
+document.getElementById('btn-add').addEventListener('click', () => fileInput.click());
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('active'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('active'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('active');
+  handleFiles(e.dataTransfer.files);
+});
+
+fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
+
+document.getElementById('btn-clear').addEventListener('click', () => {
+  datasets.length = 0;
+  rebuild();
+});
+
+function handleFiles(fileList) {
+  const promises = Array.from(fileList).map(file => new Promise(resolve => {
+    Papa.parse(file, {
+      header: true,
+      skipEmptyLines: true,
+      dynamicTyping: true,
+      complete: result => {
+        if (result.data.length > 0) {
+          datasets.push({ name: file.name, headers: result.meta.fields, rows: result.data });
+        }
+        resolve();
+      }
+    });
+  }));
+  Promise.all(promises).then(rebuild);
+}
+
+// --- Analysis helpers ---
+function isNumeric(val) {
+  return typeof val === 'number' && isFinite(val);
+}
+
+function classifyColumns(headers, rows) {
+  const numeric = [];
+  const categorical = [];
+  const datelike = [];
+
+  for (const h of headers) {
+    const sample = rows.slice(0, 100).map(r => r[h]).filter(v => v != null && v !== '');
+    if (sample.length === 0) continue;
+
+    const numCount = sample.filter(isNumeric).length;
+    if (numCount / sample.length > 0.7) {
+      numeric.push(h);
+    } else if (sample.some(v => /^\d{4}[-/]\d{2}([-/]\d{2})?/.test(String(v)))) {
+      datelike.push(h);
+    } else {
+      const unique = new Set(sample.map(String));
+      if (unique.size <= 50) categorical.push(h);
+    }
+  }
+  return { numeric, categorical, datelike };
+}
+
+function getNumericValues(rows, col) {
+  return rows.map(r => r[col]).filter(isNumeric);
+}
+
+function topN(rows, col, n = 10) {
+  const counts = {};
+  for (const r of rows) {
+    const v = r[col];
+    if (v == null || v === '') continue;
+    const key = String(v);
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, n);
+}
+
+function stats(values) {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const sum = sorted.reduce((a, b) => a + b, 0);
+  const mean = sum / sorted.length;
+  const median = sorted.length % 2 === 0
+    ? (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2
+    : sorted[Math.floor(sorted.length / 2)];
+  return { min: sorted[0], max: sorted[sorted.length - 1], mean, median, count: sorted.length, sum };
+}
+
+function histogram(values, bins = 15) {
+  if (values.length === 0) return { labels: [], counts: [] };
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  if (min === max) return { labels: [String(min)], counts: [values.length] };
+  const binWidth = (max - min) / bins;
+  const buckets = new Array(bins).fill(0);
+  for (const v of values) {
+    let idx = Math.floor((v - min) / binWidth);
+    if (idx === bins) idx = bins - 1;
+    buckets[idx]++;
+  }
+  const labels = buckets.map((_, i) => {
+    const lo = min + i * binWidth;
+    return lo.toFixed(1);
+  });
+  return { labels, counts: buckets };
+}
+
+// --- Chart creation ---
+const defaultOpts = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: {
+    legend: { labels: { color: '#8b8fa3', font: { size: 11 } } },
+    tooltip: { backgroundColor: '#1a1d27', borderColor: '#2a2d3a', borderWidth: 1 }
+  },
+  scales: {
+    x: { ticks: { color: '#8b8fa3', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.04)' } },
+    y: { ticks: { color: '#8b8fa3', font: { size: 10 } }, grid: { color: 'rgba(255,255,255,0.04)' } }
+  }
+};
+
+function makeCard(title, subtitle) {
+  const card = document.createElement('div');
+  card.className = 'chart-card';
+  const h3 = document.createElement('h3');
+  h3.textContent = title;
+  card.appendChild(h3);
+  if (subtitle) {
+    const sub = document.createElement('div');
+    sub.className = 'subtitle';
+    sub.textContent = subtitle;
+    card.appendChild(sub);
+  }
+  return card;
+}
+
+function addChart(card, config) {
+  const wrap = document.createElement('div');
+  wrap.style.position = 'relative';
+  wrap.style.height = '320px';
+  const canvas = document.createElement('canvas');
+  wrap.appendChild(canvas);
+  card.appendChild(wrap);
+  const chart = new Chart(canvas.getContext('2d'), config);
+  charts.push(chart);
+}
+
+function addTable(card, headers, rows) {
+  const scrollDiv = document.createElement('div');
+  scrollDiv.className = 'table-scroll';
+  const table = document.createElement('table');
+  const thead = document.createElement('thead');
+  const trh = document.createElement('tr');
+  for (const h of headers) { const th = document.createElement('th'); th.textContent = h; trh.appendChild(th); }
+  thead.appendChild(trh);
+  table.appendChild(thead);
+  const tbody = document.createElement('tbody');
+  for (const row of rows) {
+    const tr = document.createElement('tr');
+    for (const h of headers) {
+      const td = document.createElement('td');
+      const v = row[h];
+      td.textContent = v == null ? '' : typeof v === 'number' ? v.toLocaleString(undefined, { maximumFractionDigits: 2 }) : v;
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  scrollDiv.appendChild(table);
+  card.appendChild(scrollDiv);
+}
+
+// --- Main rebuild ---
+function rebuild() {
+  // Destroy old charts
+  charts.forEach(c => c.destroy());
+  charts = [];
+
+  const dashboard = document.getElementById('dashboard');
+  dashboard.innerHTML = '';
+  document.getElementById('file-list').innerHTML = '';
+
+  const empty = document.getElementById('empty-state');
+  const summary = document.getElementById('summary');
+
+  if (datasets.length === 0) {
+    empty.style.display = '';
+    summary.classList.remove('visible');
+    dropZone.style.display = '';
+    return;
+  }
+
+  empty.style.display = 'none';
+  summary.classList.add('visible');
+  dropZone.style.display = 'none';
+
+  // File pills
+  const fileListEl = document.getElementById('file-list');
+  datasets.forEach((ds, i) => {
+    const pill = document.createElement('div');
+    pill.className = 'file-pill';
+    pill.innerHTML = `<span>${ds.name} (${ds.rows.length} rows)</span><span class="remove" data-idx="${i}">&times;</span>`;
+    fileListEl.appendChild(pill);
+  });
+  fileListEl.addEventListener('click', e => {
+    if (e.target.classList.contains('remove')) {
+      datasets.splice(+e.target.dataset.idx, 1);
+      rebuild();
+    }
+  });
+
+  // Stats
+  let totalRows = 0, totalCols = 0, totalNumeric = 0;
+  const allAnalyses = datasets.map(ds => {
+    const analysis = classifyColumns(ds.headers, ds.rows);
+    totalRows += ds.rows.length;
+    totalCols += ds.headers.length;
+    totalNumeric += analysis.numeric.length;
+    return analysis;
+  });
+
+  document.getElementById('stat-files').textContent = datasets.length;
+  document.getElementById('stat-rows').textContent = totalRows.toLocaleString();
+  document.getElementById('stat-cols').textContent = totalCols;
+  document.getElementById('stat-numeric').textContent = totalNumeric;
+
+  // Generate visualizations per dataset
+  datasets.forEach((ds, dsIdx) => {
+    const { numeric, categorical, datelike } = allAnalyses[dsIdx];
+    const prefix = datasets.length > 1 ? ds.name + ' — ' : '';
+
+    // 1. Data preview table (first 20 rows)
+    const tableCard = makeCard(prefix + 'Data Preview', `First ${Math.min(20, ds.rows.length)} of ${ds.rows.length} rows`);
+    addTable(tableCard, ds.headers, ds.rows.slice(0, 20));
+    dashboard.appendChild(tableCard);
+
+    // 2. Histogram for each numeric column
+    for (const col of numeric.slice(0, 6)) {
+      const values = getNumericValues(ds.rows, col);
+      const st = stats(values);
+      if (!st) continue;
+
+      const card = makeCard(prefix + col + ' Distribution',
+        `min: ${st.min.toLocaleString(undefined,{maximumFractionDigits:2})}  |  max: ${st.max.toLocaleString(undefined,{maximumFractionDigits:2})}  |  mean: ${st.mean.toLocaleString(undefined,{maximumFractionDigits:2})}  |  median: ${st.median.toLocaleString(undefined,{maximumFractionDigits:2})}`
+      );
+      const h = histogram(values);
+      addChart(card, {
+        type: 'bar',
+        data: {
+          labels: h.labels,
+          datasets: [{ label: 'Count', data: h.counts, backgroundColor: PALETTE[dsIdx % PALETTE.length] + 'cc', borderRadius: 4 }]
+        },
+        options: { ...defaultOpts, plugins: { ...defaultOpts.plugins, legend: { display: false } } }
+      });
+      dashboard.appendChild(card);
+    }
+
+    // 3. Bar chart for categorical columns
+    for (const col of categorical.slice(0, 4)) {
+      const top = topN(ds.rows, col, 12);
+      if (top.length < 2) continue;
+      const card = makeCard(prefix + col, `Top ${top.length} categories`);
+      addChart(card, {
+        type: 'bar',
+        data: {
+          labels: top.map(t => t[0].length > 20 ? t[0].slice(0, 18) + '...' : t[0]),
+          datasets: [{ label: 'Count', data: top.map(t => t[1]), backgroundColor: PALETTE.slice(0, top.length).map(c => c + 'cc'), borderRadius: 4 }]
+        },
+        options: {
+          ...defaultOpts,
+          indexAxis: top.length > 6 ? 'y' : 'x',
+          plugins: { ...defaultOpts.plugins, legend: { display: false } }
+        }
+      });
+      dashboard.appendChild(card);
+    }
+
+    // 4. Pie chart for low-cardinality categorical
+    for (const col of categorical.slice(0, 2)) {
+      const top = topN(ds.rows, col, 8);
+      if (top.length < 2 || top.length > 8) continue;
+      const card = makeCard(prefix + col + ' Breakdown', 'Proportional split');
+      addChart(card, {
+        type: 'doughnut',
+        data: {
+          labels: top.map(t => t[0]),
+          datasets: [{ data: top.map(t => t[1]), backgroundColor: PALETTE.slice(0, top.length) }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'right', labels: { color: '#8b8fa3', font: { size: 11 }, padding: 12 } }
+          }
+        }
+      });
+      dashboard.appendChild(card);
+    }
+
+    // 5. Line chart if there's a date-like + numeric column
+    for (const dcol of datelike.slice(0, 2)) {
+      for (const ncol of numeric.slice(0, 2)) {
+        const points = ds.rows
+          .map(r => ({ x: r[dcol], y: r[ncol] }))
+          .filter(p => p.x && isNumeric(p.y))
+          .sort((a, b) => String(a.x).localeCompare(String(b.x)));
+        if (points.length < 3) continue;
+
+        // Downsample if too many points
+        let sampled = points;
+        if (points.length > 200) {
+          const step = Math.ceil(points.length / 200);
+          sampled = points.filter((_, i) => i % step === 0);
+        }
+
+        const card = makeCard(prefix + ncol + ' over ' + dcol, 'Time series');
+        addChart(card, {
+          type: 'line',
+          data: {
+            labels: sampled.map(p => p.x),
+            datasets: [{
+              label: ncol,
+              data: sampled.map(p => p.y),
+              borderColor: PALETTE[dsIdx % PALETTE.length],
+              backgroundColor: PALETTE[dsIdx % PALETTE.length] + '22',
+              fill: true,
+              tension: 0.3,
+              pointRadius: sampled.length > 80 ? 0 : 3
+            }]
+          },
+          options: defaultOpts
+        });
+        dashboard.appendChild(card);
+      }
+    }
+
+    // 6. Scatter plot: first two numeric columns
+    if (numeric.length >= 2) {
+      const xCol = numeric[0], yCol = numeric[1];
+      let points = ds.rows
+        .map(r => ({ x: r[xCol], y: r[yCol] }))
+        .filter(p => isNumeric(p.x) && isNumeric(p.y));
+      if (points.length > 300) {
+        const step = Math.ceil(points.length / 300);
+        points = points.filter((_, i) => i % step === 0);
+      }
+      if (points.length >= 3) {
+        const card = makeCard(prefix + xCol + ' vs ' + yCol, 'Scatter plot');
+        addChart(card, {
+          type: 'scatter',
+          data: {
+            datasets: [{
+              label: `${xCol} vs ${yCol}`,
+              data: points,
+              backgroundColor: PALETTE[dsIdx % PALETTE.length] + '99',
+              pointRadius: 4
+            }]
+          },
+          options: defaultOpts
+        });
+        dashboard.appendChild(card);
+      }
+    }
+
+    // 7. Correlation between numeric columns (if 3+)
+    if (numeric.length >= 3) {
+      const pairs = [];
+      for (let i = 0; i < Math.min(numeric.length, 6); i++) {
+        for (let j = i + 1; j < Math.min(numeric.length, 6); j++) {
+          const xv = [], yv = [];
+          for (const r of ds.rows) {
+            if (isNumeric(r[numeric[i]]) && isNumeric(r[numeric[j]])) {
+              xv.push(r[numeric[i]]);
+              yv.push(r[numeric[j]]);
+            }
+          }
+          if (xv.length < 5) continue;
+          const mx = xv.reduce((a, b) => a + b) / xv.length;
+          const my = yv.reduce((a, b) => a + b) / yv.length;
+          let num = 0, dx = 0, dy = 0;
+          for (let k = 0; k < xv.length; k++) {
+            num += (xv[k] - mx) * (yv[k] - my);
+            dx += (xv[k] - mx) ** 2;
+            dy += (yv[k] - my) ** 2;
+          }
+          const corr = dx && dy ? num / Math.sqrt(dx * dy) : 0;
+          pairs.push({ a: numeric[i], b: numeric[j], corr });
+        }
+      }
+
+      if (pairs.length > 0) {
+        pairs.sort((a, b) => Math.abs(b.corr) - Math.abs(a.corr));
+        const card = makeCard(prefix + 'Correlation Heatmap', 'Top numeric column pairs');
+        const top = pairs.slice(0, 10);
+        addChart(card, {
+          type: 'bar',
+          data: {
+            labels: top.map(p => p.a.slice(0, 10) + ' / ' + p.b.slice(0, 10)),
+            datasets: [{
+              label: 'Correlation',
+              data: top.map(p => +p.corr.toFixed(3)),
+              backgroundColor: top.map(p => p.corr >= 0 ? '#1dd1a1cc' : '#ff6b6bcc'),
+              borderRadius: 4
+            }]
+          },
+          options: {
+            ...defaultOpts,
+            indexAxis: 'y',
+            scales: {
+              ...defaultOpts.scales,
+              x: { ...defaultOpts.scales.x, min: -1, max: 1 }
+            },
+            plugins: { ...defaultOpts.plugins, legend: { display: false } }
+          }
+        });
+        dashboard.appendChild(card);
+      }
+    }
+  });
+
+  // Cross-file comparison if multiple files share numeric columns
+  if (datasets.length >= 2) {
+    const sharedNumeric = [];
+    const firstAnalysis = allAnalyses[0];
+    for (const col of firstAnalysis.numeric) {
+      if (allAnalyses.every(a => a.numeric.includes(col))) {
+        sharedNumeric.push(col);
+      }
+    }
+
+    for (const col of sharedNumeric.slice(0, 3)) {
+      const card = makeCard(col + ' — Cross-file Comparison', 'Comparing distributions across files');
+      const chartDatasets = datasets.map((ds, i) => {
+        const values = getNumericValues(ds.rows, col);
+        const h = histogram(values, 12);
+        return {
+          label: ds.name,
+          data: h.counts,
+          backgroundColor: PALETTE[i % PALETTE.length] + '88',
+          borderColor: PALETTE[i % PALETTE.length],
+          borderWidth: 1,
+          borderRadius: 3
+        };
+      });
+      // Use bins from first dataset for labels
+      const values0 = getNumericValues(datasets[0].rows, col);
+      const h0 = histogram(values0, 12);
+      addChart(card, {
+        type: 'bar',
+        data: { labels: h0.labels, datasets: chartDatasets },
+        options: defaultOpts
+      });
+      dashboard.appendChild(card);
+    }
+  }
+}
+</script>
+
+</body>
+</html>
